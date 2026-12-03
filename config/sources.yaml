@@ -1,0 +1,157 @@
+# Quellenregister. Neue Quelle = neuer Eintrag. Abschalten = enabled: false.
+# verified: true  -> in dieser Entwicklungsumgebung live abgerufen und Struktur bestätigt
+# verified: false -> URL stammt aus gesehenen Seiten/Links, wurde aber noch NICHT live geprüft.
+#                    `python -m app check-sources` prüft alle Quellen (robots.txt, Erreichbarkeit, Parsing).
+# type: forum_rss | forum_html | rss | youtube_channel | html_watch | manufacturer_site | retailer_site
+# priority: 1 (unwichtig) .. 5 (sehr wichtig)    interval_minutes: Mindestabstand zwischen Abfragen
+
+sources:
+  # ------------------------------------------------------------------ FEUERWERK.net Forum (XenForo)
+  - {id: forum_all, fast: true, name: "FEUERWERK.net Forum (alle Foren)", type: forum_rss, family: feuerwerk-forum,
+     url: "https://www.feuerwerk-forum.de/forum/-/index.rss", interval_minutes: 10, priority: 4, verified: true,
+     notes: "Globaler XenForo-Feed, ~25 zuletzt aktive Threads. pubDate = letzte Aktivität, content = Eröffnungsbeitrag, slash:comments = Antworten."}
+  - {id: forum_prospekte, fast: true, name: "Forum: Prospekte, Werbung", type: forum_rss, family: feuerwerk-forum,
+     url: "https://www.feuerwerk-forum.de/forum/prospekte-werbung.107/index.rss", interval_minutes: 10, priority: 5,
+     categories: [BROCHURE_OR_PROSPECTUS, RETAILER_NEWS], verified: true}
+  - {id: forum_effekte, fast: true, name: "Forum: Effekte, Feuerwerkskörper, Technik", type: forum_rss, family: feuerwerk-forum,
+     url: "https://www.feuerwerk-forum.de/forum/effekte-feuerwerkskoerper-technik-hilfsmittel.103/index.rss", interval_minutes: 10, priority: 5,
+     categories: [PRODUCT_NEWS], notes: "RSS-Link auf der Live-Startseite am 02.12.2026 exakt bestätigt; Feed selbst nicht einzeln abgerufen."}
+  - {id: forum_einkauf, fast: true, name: "Forum: Einkaufslisten, Pläne, Shops", type: forum_rss, family: feuerwerk-forum,
+     url: "https://www.feuerwerk-forum.de/forum/einkaufslisten-plaene-shops-erlebnisse.104/index.rss", interval_minutes: 15, priority: 4,
+     categories: [RETAILER_NEWS], notes: "RSS-Link auf der Startseite gefunden."}
+  - {id: forum_termine, fast: true, name: "Forum: Termine, Neuigkeiten", type: forum_rss, family: feuerwerk-forum,
+     url: "https://www.feuerwerk-forum.de/forum/termine-neuigkeiten.5/index.rss", interval_minutes: 15, priority: 3,
+     categories: [INDUSTRY_NEWS, EVENT_OR_EXHIBITION]}
+  - {id: forum_sponsoren, name: "Forum: Sponsoren (Händler-Ankündigungen)", type: forum_rss, family: feuerwerk-forum,
+     url: "https://www.feuerwerk-forum.de/forum/sponsoren.3/index.rss", interval_minutes: 30, priority: 2,
+     categories: [RETAILER_NEWS, DISCOUNT_OR_OFFER], notes: "Bezahlte Sponsoren-Beiträge: enthalten Werbung."}
+  - {id: forum_videos, name: "Forum: Videosammlungen, FAQs", type: forum_rss, family: feuerwerk-forum,
+     url: "https://www.feuerwerk-forum.de/forum/videosammlungen-zusammenfassungen-faqs.112/index.rss", interval_minutes: 20, priority: 3,
+     categories: [PRODUCT_VIDEO]}
+  - {id: forum_recht, name: "Forum: Gesetze und Bestimmungen", type: forum_rss, family: feuerwerk-forum,
+     url: "https://www.feuerwerk-forum.de/forum/gesetze-und-bestimmungen.64/index.rss", interval_minutes: 20, priority: 3,
+     categories: [REGULATORY_NEWS]}
+  - {id: forum_events, name: "Forum: Feuerwerke, Events (inkl. Vorschießen ⚑)", type: forum_rss, family: feuerwerk-forum, fast: true,
+     url: "https://www.feuerwerk-forum.de/forum/feuerwerke-events.4/index.rss", interval_minutes: 15, priority: 4,
+     categories: [EVENT_OR_EXHIBITION], notes: "RSS-Link auf der Live-Startseite bestätigt. Vorschießen der Hersteller/Händler = Videochancen."}
+  - {id: forum_ankuendigungen, name: "Forum: Ankündigungen, Regeln, Gewinnspiele", type: forum_rss, family: feuerwerk-forum,
+     url: "https://www.feuerwerk-forum.de/forum/ankuendigungen-regeln-gewinnspiele.28/index.rss", interval_minutes: 60, priority: 2,
+     categories: [INDUSTRY_NEWS], notes: "RSS-Link auf der Live-Startseite bestätigt (z. B. 'FEUERWERK Wiki ist online')."}
+  - {id: forum_bvpk, name: "Forum: bvpk Mitteilungen", type: forum_rss, family: feuerwerk-forum,
+     url: "https://www.feuerwerk-forum.de/forum/bvpk-mitteilungen-fragen.90/index.rss", interval_minutes: 120, priority: 2,
+     categories: [INDUSTRY_NEWS, REGULATORY_NEWS], notes: "RSS-Link auf der Live-Startseite bestätigt (Verband der Pyrotechniker)."}
+  - {id: forum_html_home, name: "Forum Startseite (Aufrufe/Antworten)", type: forum_html, family: feuerwerk-forum,
+     url: "https://www.feuerwerk-forum.de/", interval_minutes: 20, priority: 3,
+     notes: "Liefert Aufrufzahlen der neuesten Threads (RSS hat keine). Selektoren NICHT gegen Live-HTML geprüft; Fehler sind unkritisch."}
+
+  # ------------------------------------------------------------------ YouTube (öffentliche RSS-Feeds, kein API-Key)
+  # Channel-IDs werden NICHT geraten. Trage handle ODER channel_id ein (siehe README), danach
+  # `python -m app resolve-channels` ausführen und den angezeigten Kanalnamen prüfen.
+  - {id: yt_pyro_phoenix, fast: true, name: "YouTube: Pyro Phoenix", type: youtube_channel, role: competitor, family: youtube,
+     handle: "", channel_id: "UC8zEy-DDF_vkrBe6HdUWlLg", expected_title: "Pyro Phoenix", interval_minutes: 30, priority: 4,
+     categories: [COMPETITOR_CONTENT], notes: "ID stammt aus einer anderen Quelle und wurde von mir NICHT verifiziert (YouTube war nicht abrufbar). Schutz: Der Kanaltitel im Feed muss 'Pyro Phoenix' enthalten, sonst wird der Kanal abgelehnt. Mit `resolve-channels` prüfen."}
+  - {id: yt_pyrostop, fast: true, name: "YouTube: PyroStop", type: youtube_channel, role: competitor, family: youtube,
+     handle: "", channel_id: "UCB3taREyPtaqeAZDL_tTqHQ", expected_title: "PyroStop", interval_minutes: 30, priority: 4,
+     categories: [COMPETITOR_CONTENT], notes: "ID stammt aus einer anderen Quelle und wurde von mir NICHT verifiziert. Schutz: Feed-Titel muss 'PyroStop' enthalten. Vorsicht: Suchtreffer zu 'Pyrostop' betreffen oft Brandschutzglas."}
+  - {id: yt_mesc, name: "YouTube: MESC (eigener Kanal)", type: youtube_channel, role: own_channel, family: youtube,
+     handle: "", channel_id: "", expected_title: "MESC", interval_minutes: 60, priority: 2,
+     enabled: false, notes: "Optional: eigener Kanal zum Abgleich, ob ein Thema schon von dir behandelt wurde."}
+  - {id: yt_feuerwerknet, name: "YouTube: FEUERWERKnet", type: youtube_channel, family: youtube,
+     handle: "FEUERWERKnet", channel_id: "", expected_title: "FEUERWERK", interval_minutes: 60, priority: 3,
+     categories: [PRODUCT_VIDEO], notes: "Handle stammt aus dem Forum-Footer (https://www.youtube.com/@FEUERWERKnet); ID wird zur Laufzeit aufgelöst."}
+
+  # ------------------------------------------------------------------ Branche / News
+  - {id: search_neuheiten, name: "Suche: Feuerwerk Neuheiten (Jahr automatisch)", type: search_rss, family: news,
+     query: "Feuerwerk Neuheiten {year} OR {next_year}", interval_minutes: 60, priority: 3, categories: [INDUSTRY_NEWS],
+     extraction: {max_items: 15}, notes: "Google-News-Such-RSS, Jahr wird automatisch ersetzt. Format bekannt, nicht live geprüft; verbietet robots.txt den Abruf, wird die Quelle übersprungen. Treffer-Links sind Google-Weiterleitungen."}
+  - {id: search_discounter, name: "Suche: Discounter-Prospekte", type: search_rss, family: news,
+     query: "(Lidl OR Aldi OR Kaufland OR Norma OR Penny OR \"Thomas Philipps\") Feuerwerk Prospekt {year}", interval_minutes: 60, priority: 4,
+     categories: [BROCHURE_OR_PROSPECTUS, RETAILER_NEWS], extraction: {max_items: 15}}
+  - {id: search_hersteller, name: "Suche: Hersteller-Neuheiten", type: search_rss, family: news,
+     query: "(Funke OR Argento OR Iskra OR WECO OR NICO OR Blackboxx) Feuerwerk Neuheit {year}", interval_minutes: 90, priority: 4,
+     categories: [MANUFACTURER_ANNOUNCEMENT, PRODUCT_NEWS], extraction: {max_items: 15}}
+  - {id: search_recht, name: "Suche: Böllerverbot / Pyrotechnik-Recht", type: search_rss, family: news,
+     query: "Böllerverbot OR Feuerwerksverbot OR Pyrotechnik Verordnung", interval_minutes: 120, priority: 3,
+     categories: [REGULATORY_NEWS], extraction: {max_items: 15}}
+  - {id: vpi_presse, name: "VPI Pressemitteilungen (presseportal)", type: html_watch, family: vpi,
+     url: "https://www.presseportal.de/nr/129041", interval_minutes: 180, priority: 3, categories: [INDUSTRY_NEWS],
+     extraction: {link_include: ["/pm/129041/"], max_links: 30}, notes: "Seite in Suchergebnissen gesehen; nicht live geprüft."}
+  - {id: feuerwerk_db_neuheiten, name: "FEUERWERK-Datenbank: Neuheiten 2026", type: html_watch, family: feuerwerk-db,
+     url: "https://www.feuerwerk-datenbank.de/feuerwerk-neuheiten/2026", interval_minutes: 60, priority: 5,
+     categories: [NEW_FIREWORKS_RELEASE, PRODUCT_NEWS], extraction: {max_links: 80, same_domain_only: true,
+     link_exclude: ["/login", "/register", "#"]}, notes: "Link steht live im Forum-Menü (02.12.2026: 'Alle Neuheiten 2026'); Seite selbst nicht abgerufen -> ungeprüft."}
+  - {id: feuerwerk_db_videos, name: "FEUERWERK-Datenbank: neue Videos", type: html_watch, family: feuerwerk-db,
+     url: "https://www.feuerwerk-datenbank.de/videos/new", interval_minutes: 60, priority: 3,
+     categories: [PRODUCT_VIDEO], extraction: {max_links: 60, same_domain_only: true}}
+
+  # ------------------------------------------------------------------ Shops mit Produktseiten (Produkt-Tracking)
+  - {id: vitrine_neuheiten, name: "Feuerwerksvitrine: Neuheiten 2026", type: retailer_site, family: feuerwerksvitrine,
+     url: "https://www.feuerwerksvitrine.de/shop/neuheiten-2026.html", interval_minutes: 60, priority: 4, verified: true,
+     categories: [NEW_FIREWORKS_RELEASE, PRODUCT_NEWS],
+     extraction: {link_selector: 'h4 a[href*="/shop/"]', pages: 3, page_param: page, max_links: 80, same_domain_only: true},
+     notes: "Seite live abgerufen: Produktkacheln mit Name, Hersteller, Preis; Seiten ?page=0..5. link_selector gegen das konvertierte Markup abgeleitet, nicht gegen rohes HTML geprüft."}
+  - {id: vitrine_neueste, fast: true, name: "Feuerwerksvitrine: Neueste Artikel", type: retailer_site, family: feuerwerksvitrine,
+     url: "https://www.feuerwerksvitrine.de/shop/neueste-artikel.html", interval_minutes: 60, priority: 4,
+     categories: [NEW_FIREWORKS_RELEASE, PRODUCT_NEWS],
+     extraction: {link_selector: 'h4 a[href*="/shop/"]', pages: 2, max_links: 60, same_domain_only: true},
+     notes: "Link stammt aus dem Menü der abgerufenen Seite; nicht einzeln abgerufen."}
+  - {id: vitrine_news, name: "Feuerwerksvitrine: Neues von uns (Flyer, Ladenverkauf)", type: retailer_site, family: feuerwerksvitrine,
+     url: "https://www.feuerwerksvitrine.de/aktuelles/neues-von-uns.html", interval_minutes: 120, priority: 3,
+     categories: [RETAILER_NEWS, BROCHURE_OR_PROSPECTUS],
+     extraction: {link_include: ["/aktuelles/neues-von-uns/"], max_links: 30, same_domain_only: true, pdf_max_per_run: 2},
+     notes: "Menü zeigt u. a. 'F1 Ladenverkauf Flyer 2026'. Link nicht einzeln abgerufen."}
+  - {id: vitrine_kataloge, name: "Feuerwerksvitrine: Feuerwerkskataloge", type: retailer_site, family: feuerwerksvitrine,
+     url: "https://www.feuerwerksvitrine.de/shop/feuerwerkskataloge.html", interval_minutes: 240, priority: 3,
+     categories: [BROCHURE_OR_PROSPECTUS], extraction: {link_selector: 'h4 a[href*="/shop/"]', max_links: 40, same_domain_only: true}}
+  - {id: vitrine_vorschiessen, name: "Feuerwerksvitrine: Hersteller-Vorschießen 2026 (Videos)", type: retailer_site, family: feuerwerksvitrine,
+     url: "https://www.feuerwerksvitrine.de/videos/features/hersteller-vorschiessen-2026.html", interval_minutes: 120, priority: 3,
+     categories: [PRODUCT_VIDEO, EVENT_OR_EXHIBITION], extraction: {max_links: 40, same_domain_only: true, link_include: ["/shop/", "/videos/"]}}
+  - {id: roeder_news, name: "Röder Feuerwerk News", type: html_watch, family: roeder, url: "https://www.roeder-feuerwerk.de/news/",
+     interval_minutes: 120, priority: 3, categories: [MANUFACTURER_ANNOUNCEMENT, RETAILER_NEWS],
+     extraction: {max_links: 30, same_domain_only: true},
+     notes: "URL aus einer anderen Quelle; robots.txt war beim Test nicht erreichbar -> UNGEPRÜFT."}
+  - {id: pyroland_sitemap, name: "Pyroland Sitemap", type: sitemap, family: pyroland, url: "https://www.pyroland.de/sitemap.xml", enabled: false,
+     include_pattern: "(neuheit|funke|argento|iskra|verbund|batterie|feuerwerk)", interval_minutes: 180, priority: 3,
+     notes: "DEAKTIVIERT: Die Seite blockierte meinen Abruf per Bot-Erkennung. Zugriffssperren werden nicht umgangen. Falls du eine offizielle Erlaubnis/API hast, hier aktivieren."}
+  - {id: pdf_beispiel, name: "Beispiel: fester PDF-Prospekt-Link", type: pdf_watch, family: pdf, url: "", enabled: false, interval_minutes: 120, priority: 4,
+     categories: [BROCHURE_OR_PROSPECTUS], notes: "Vorlage: direkte PDF-URL eintragen und enabled: true setzen. Es wird nur der Text ausgewertet (kein OCR)."}
+
+  # ------------------------------------------------------------------ Händler / Prospekte (URLs aus Forum-Beiträgen)
+  - {id: shop_hagebau, name: "Hagebau Feuerwerk", type: retailer_site, family: retail,
+     url: "https://www.hagebau.de/feuerwerk/", interval_minutes: 120, priority: 4, categories: [RETAILER_NEWS],
+     extraction: {watch_page_hash: true, max_links: 40, same_domain_only: true, link_include: ["feuerwerk", "prospekt", "\\.pdf"], pdf_max_per_run: 2}}
+  - {id: shop_mueller, name: "Müller Prospekte", type: retailer_site, family: retail,
+     url: "https://www.mueller.de/prospekte/", interval_minutes: 120, priority: 4, categories: [BROCHURE_OR_PROSPECTUS],
+     extraction: {watch_page_hash: false, max_links: 60, same_domain_only: false, link_include: ["feuerwerk", "kat1", "flyer"]}}
+  - {id: shop_sonderpreis, name: "Sonderpreis Baumarkt Vorverkauf", type: retailer_site, family: retail,
+     url: "https://feuerwerk-vorbestellung.de", interval_minutes: 120, priority: 3, categories: [RETAILER_NEWS, DISCOUNT_OR_OFFER],
+     extraction: {watch_page_hash: true, max_links: 40, same_domain_only: true}}
+  - {id: shop_franken_pyro, name: "Franken Pyro", type: retailer_site, family: retail,
+     url: "https://franken-pyro.de/", interval_minutes: 240, priority: 2, categories: [RETAILER_NEWS],
+     extraction: {watch_page_hash: true, max_links: 30, same_domain_only: true}}
+  - {id: shop_vlb, name: "VLB Feuerwerk (Hamburg)", type: retailer_site, family: retail,
+     url: "https://shop.vlb-feuerwerk.de/", interval_minutes: 240, priority: 2, categories: [RETAILER_NEWS],
+     extraction: {watch_page_hash: true, max_links: 30, same_domain_only: true}}
+  - {id: shop_roeder, name: "Röder Feuerwerk Shop", type: retailer_site, family: retail,
+     url: "https://shop.roeder-feuerwerk.de/", interval_minutes: 240, priority: 3, categories: [RETAILER_NEWS],
+     extraction: {watch_page_hash: true, max_links: 30, same_domain_only: true}}
+
+  # ------------------------------------------------------------------ Hersteller
+  - {id: mfr_weco, name: "WECO (Hersteller)", type: manufacturer_site, family: manufacturers,
+     url: "https://www.weco.de/", interval_minutes: 240, priority: 4, categories: [MANUFACTURER_ANNOUNCEMENT],
+     extraction: {watch_page_hash: true, max_links: 40, same_domain_only: true},
+     notes: "Domain weco.de aus einem Firmenprofil; nicht live geprüft."}
+  - {id: mfr_vpi, name: "VPI Verband (Hersteller/Importeure)", type: manufacturer_site, family: vpi,
+     url: "https://www.feuerwerk-vpi.de/", interval_minutes: 240, priority: 3, categories: [INDUSTRY_NEWS],
+     extraction: {watch_page_hash: true, max_links: 40, same_domain_only: true}, notes: "Domain aus dem Lobbyregister-Eintrag des VPI."}
+  # Vorlagen für weitere Hersteller - URL ergänzen und enabled: true setzen:
+  - {id: mfr_funke, name: "Funke (Hersteller)", type: manufacturer_site, url: "", enabled: false, priority: 5, family: manufacturers,
+     categories: [MANUFACTURER_ANNOUNCEMENT], notes: "Offizielle Seite nicht verifiziert - URL ergänzen."}
+  - {id: mfr_argento, name: "Argento (Hersteller)", type: manufacturer_site, url: "", enabled: false, priority: 5, family: manufacturers,
+     categories: [MANUFACTURER_ANNOUNCEMENT], notes: "URL ergänzen."}
+  - {id: mfr_nico, name: "NICO (Hersteller)", type: manufacturer_site, url: "", enabled: false, priority: 4, family: manufacturers,
+     categories: [MANUFACTURER_ANNOUNCEMENT], notes: "URL ergänzen."}
+  - {id: mfr_comet, name: "COMET (Hersteller)", type: manufacturer_site, url: "", enabled: false, priority: 4, family: manufacturers,
+     categories: [MANUFACTURER_ANNOUNCEMENT], notes: "URL ergänzen."}
+  - {id: mfr_lesli, name: "Lesli (Hersteller)", type: manufacturer_site, url: "", enabled: false, priority: 4, family: manufacturers,
+     categories: [MANUFACTURER_ANNOUNCEMENT], notes: "URL ergänzen."}

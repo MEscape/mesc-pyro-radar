@@ -1,0 +1,117 @@
+# Zentrale Stellschrauben. Änderungen wirken beim nächsten Lauf (kein Code nötig).
+timezone: Europe/Berlin
+bootstrap_silent: true      # Beim allerersten Lauf einer Quelle nur merken, NICHT benachrichtigen
+retention_days: 60
+
+http:
+  user_agent: "MESC-Pyro-Radar/1.0 (persoenliches Recherche-Tool; respektiert robots.txt)"
+  connect_timeout: 8
+  read_timeout: 20
+  max_bytes: 3000000
+  min_delay_seconds: 2.0          # Mindestabstand zwischen Requests an denselben Host
+  max_requests_per_host_per_run: 40
+  retries: 2
+
+scoring:
+  # Benachrichtigungs-Schwellen (Gesamtscore 0-100)
+  breaking: 90        # 90-100: Breaking
+  high: 75            # 75-89: hohe Priorität
+  interesting: 55     # 55-74: interessant
+  low: 30             # 30-54: niedrig; <30 nur Archiv
+  notify_min_score: 75        # ab hier Push (auf 55 senken => auch "interessant" pushen)
+  instant_floor: 82           # Mindestscore für Treffer der "instant_alerts" in keywords.yaml
+  category_weights:
+    NEW_FIREWORKS_RELEASE: 35
+    BROCHURE_OR_PROSPECTUS: 35
+    MANUFACTURER_ANNOUNCEMENT: 30
+    PRODUCT_NEWS: 26
+    RETAILER_NEWS: 20
+    REGULATORY_NEWS: 18
+    PRODUCT_VIDEO: 16
+    COMPETITOR_CONTENT: 16
+    INDUSTRY_NEWS: 14
+    EVENT_OR_EXHIBITION: 12
+    DISCOUNT_OR_OFFER: 12
+    YOUTUBE_TREND: 14
+    VIRAL_DISCUSSION: 8
+    COMMUNITY_TREND: 8
+  hype:
+    default_p90_reply_velocity: 3.0   # Antworten/Stunde, bis genug eigene Messdaten vorliegen
+    window_hours: 6
+    min_window_minutes: 20
+    min_samples_for_baseline: 20
+
+notifications:
+  max_pushes_per_run: 5
+  max_pushes_per_day: 30
+  max_alert_age_hours: 72             # ältere Funde pushen nicht (landen nur im Bericht)
+  update_min_new_replies: 25          # Update-Push erst bei so vielen neuen Antworten ...
+  update_min_score: 70                # ... und mindestens diesem Score
+  update_cooldown_minutes: 180
+  system_alert_after_failures: 6      # Quelle X Läufe in Folge defekt -> 1 Hinweis pro 24h
+
+ai:
+  enabled: true
+  # Du hast OpenRouter-Guthaben gekauft -> :free-Modelle dürfen bis 1000 Anfragen/Tag (statt 50). Genutzt werden
+  # trotzdem NUR kostenlose Modelle (Guthaben bleibt unberührt). OpenRouter meldet den Kontotyp (is_free_tier);
+  # diese Meldung hat Vorrang vor account_has_credits.
+  account_has_credits: true
+  daily_budget_with_credits: 600     # Reserve unter dem Limit von 1000
+  daily_budget_free_tier: 40         # Reserve unter dem Limit von 50 (Konto ohne Guthaben)
+  max_calls_per_run: 6
+  batch_size: 4                      # 6 Aufrufe x 4 Funde = bis zu 24 Funde pro Lauf
+  min_det_score: 35                  # nur Funde ab diesem Regel-Score gehen an die KI
+  max_text_chars: 1500
+  timeout_seconds: 60
+  max_attempts: 3
+  # Reihenfolge der Modell-Präferenz (Regex auf Modell-ID; nur Modelle mit Preis 0 kommen in Frage).
+  # Begründete Annahme (Mehrsprachigkeit/JSON), kein Benchmark -> `python -m app ai-selftest` testet praktisch.
+  model_preferences:
+    - "qwen3.*(instruct|next)"
+    - "gpt-oss-120b"
+    - "nemotron-3-super"
+    - "nemotron-3-ultra"
+    - "llama-3\\.3-70b"
+    - "nemotron-3-nano"
+    - "mistral"
+    - "gemma"
+  model_exclude: "(rerank|embed|safety|guard|moderation|audio|image|vision|\\bvl\\b|ocr|coder)"
+
+digest:
+  hours_local: [8, 20]        # Berichte nach diesen Uhrzeiten (Europe/Berlin), je 1x pro Zeitpunkt; später = nur Neues seit dem letzten
+  hours_back: 24
+  ai_summary: true            # optionale KI-Einordnung im Bericht (1 Anfrage pro Bericht, nur aus den Funden abgeleitet)
+
+season:                        # Fireworks-Saison: Quellen öfter, außerhalb seltener abfragen (nur Quellen mit seasonal: true)
+  start: "10-15"
+  end: "01-05"
+  in_factor: 0.5               # Intervall x 0.5 (aber mindestens 10 Minuten)
+  off_factor: 2.0              # außerhalb der Saison x 2
+
+loop:                          # TURBO-MODUS: schnelle Zwischenabfragen innerhalb eines Laufs (nur Quellen mit fast: true)
+  minutes: 0                   # 0 = aus. Einschalten: GitHub-Variable LOOP_MINUTES=8 setzen (siehe README) oder hier 8 eintragen
+  fast_interval_seconds: 120
+  only_in_season: true         # Loop nur 15.10.-05.01. (schont Ressourcen; außerhalb gilt der normale 10-Minuten-Takt)
+
+opportunity:                   # VIDEO-CHANCEN: wie früh/exklusiv ist ein Thema für MESC?
+  notify_video_score: 80       # zusätzlicher Push ab dieser Video-Chance (auch wenn der Gesamtscore knapp unter der Schwelle liegt)
+  min_priority_for_video_push: 55
+  scoop_score: 82              # ab hier "[SCOOP]" im Titel: heiß UND (in überwachten Kanälen) noch kein Konkurrenzvideo
+  oembed_per_cycle: 3          # YouTube-Titel/Kanal zu im Thread verlinkten Videos nachschlagen (öffentlich, ohne API-Key)
+
+trends:                        # TREND-ERKENNUNG: Begriffe, die plötzlich in mehreren Funden auftauchen
+  enabled: true
+  window_hours: 6
+  min_items: 3
+  min_ratio: 3.0               # mindestens 3x so häufig wie im Schnitt der letzten 7 Tage
+  max_per_run: 1
+
+pdf:
+  max_bytes: 12000000          # größere PDFs werden nicht geladen
+  max_pages: 40
+
+deep_fetch:                    # Neueste Beiträge heißer Threads nachladen (best effort)
+  enabled: true
+  max_per_cycle: 3
+  posts_per_page: 20
+  min_score: 60

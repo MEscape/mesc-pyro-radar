@@ -1,0 +1,92 @@
+# Keywords & Regeln. Alles hier ist ohne Code änderbar.
+brands:
+  - Funke
+  - Argento
+  - Iskra
+  - Albert
+  - WECO
+  - NICO
+  - COMET
+  - Lesli
+  - Klasek
+  - Pyrocentury
+  - AP Feuerwerk
+  - Pyroland
+  - Röder
+  - Riakeo
+  - Xplode
+  - Zink
+  - ABA
+  - Blackboxx
+  - Jorge
+  - Startrade
+  - Piromax
+  - Broekhoff
+  - Zena
+  - SR Pyro
+  - Magnum
+  - Cafferata
+  - Eurostar
+  - Gaoo
+  - Hello Fireworks
+  - Pyro Moravia
+retailers:
+  - Lidl
+  - Aldi
+  - Kaufland
+  - Penny
+  - Netto
+  - Rewe
+  - Edeka
+  - Thomas Philipps
+  - Hagebaumarkt
+  - Hagebau
+  - Müller
+  - Selgros
+  - Action
+  - Toom
+  - Sonderpreis Baumarkt
+  - Rossmann
+  - Globus
+  - Marktkauf
+  - Woolworth
+  - Obi
+  - Bauhaus
+  - Hornbach
+terms:
+  - Neuheit
+  - Neuheiten
+  - Neuerscheinung
+  - Neuerscheinungen
+  - Produktvorstellung
+  - Prospekt
+  - Flyer
+  - Katalog
+  - Sortiment
+  - Vorschießen
+  - Vorschiessen
+  - Feuerwerk 2026
+  - Feuerwerk 2027
+  - Leak
+  - Vorbestellung
+  - Vorbestellen
+negative_title_patterns:      # drückt die Relevanz stark (Kleinanzeigen, Offtopic, Smalltalk)
+  - "\\b(verkaufe|verkauf von|suche|biete|tausche|gesucht|zu verkaufen)\\b"
+  - "offtopic|off-topic|musikgeschmack|wetter(thread)?|countdown|vermisst|lost forianer|ki generierte"
+  - "gästebuch|kontakt|forum-?regeln"
+category_patterns:             # Regex (case-insensitive) je Kategorie -> Mehrfachzuordnung
+  NEW_FIREWORKS_RELEASE: ["neuheit", "neuerscheinung", "neu im sortiment", "erstmals", "new release", "neue (batterie|verbund|rakete|serie)"]
+  PRODUCT_NEWS: ["produktvorstellung", "neuheit", "vorgestellt", "unboxing", "artikeltest", "produkttest"]
+  MANUFACTURER_ANNOUNCEMENT: ["(funke|argento|iskra|albert|weco|nico|comet|lesli|klasek|pyrocentury|riakeo|xplode|zena|jorge|zink).{0,60}(neuheit|katalog|ank[uü]ndig|vorstell|sortiment|liefer)"]
+  RETAILER_NEWS: ["lidl|aldi|kaufland|penny|netto|rewe|edeka|thomas philipps|hagebau|m[uü]ller|selgros|toom|action|rossmann|baumarkt|discounter|marktkauf|globus|woolworth|obi\\b|bauhaus|hornbach"]
+  BROCHURE_OR_PROSPECTUS: ["prospekt", "flyer", "katalog", "angebotsblatt", "\\.pdf", "werbe(thread|prospekt)"]
+  DISCOUNT_OR_OFFER: ["rabatt", "reduziert", "angebot", "aktion", "\\d+ ?%", "sonderpreis", "preissenkung", "tankrabatt"]
+  PRODUCT_VIDEO: ["video", "youtu", "unboxing", "vorschie[ßs]en", "\\btest\\b"]
+  REGULATORY_NEWS: ["verbot", "verordnung", "sprengstoffgesetz", "bundesrat", "b[oö]llerverbot", "gesetz", "initiative", "zulassung", "\\bbam\\b", "einwegkunststoff"]
+  EVENT_OR_EXHIBITION: ["messe", "ausstellung", "vorschie[ßs]en", "veranstaltung", "termin", "wettbewerb", "festival", "event"]
+  INDUSTRY_NEWS: ["interview", "gesch[aä]ftsf[uü]hrer", "branche", "vpi", "verband", "umsatz", "hersteller", "importeur", "lieferengpass", "silvesterverkauf"]
+instant_alerts:                # Treffer => Mindestscore (settings.scoring.instant_floor), nur bei NEUEM Thread/Video
+  - "(prospekt|flyer|katalog).{0,80}(lidl|aldi|kaufland|penny|netto|rewe|edeka|thomas philipps|hagebau|müller|selgros|action|toom)"
+  - "(lidl|aldi|kaufland|penny|netto|rewe|edeka|thomas philipps|hagebau|müller|selgros|action|toom).{0,80}(prospekt|flyer|2026|2027)"
+  - "(funke|argento|iskra|albert|weco|nico|comet|lesli|klasek).{0,60}neuheiten"
+stopwords: [der, die, das, und, oder, für, mit, von, zum, zur, bei, den, dem, des, ein, eine, auch, noch, jetzt, neue, neuen, neuer, feuerwerk, silvester, thread, thema, https, http, www]

@@ -1,0 +1,125 @@
+name: MESC Pyro Radar
+
+# Zeitplan: alle 10 Minuten (versetzt auf :03/:13/..., weil volle Viertelstunden bei GitHub besonders überlastet sind).
+# GitHub garantiert KEINE Pünktlichkeit: Läufe können sich verzögern oder (bei hoher Last) ausfallen. Details: README.
+# Ändern: nur die cron-Zeile anpassen (Minimum bei GitHub: 5 Minuten).
+on:
+  schedule:
+    - cron: "3,13,23,33,43,53 * * * *"
+  workflow_dispatch:
+    inputs:
+      command:
+        description: "Befehl"
+        type: choice
+        default: run
+        options: [run, test-notify, digest, check-sources, resolve-channels, discover, ai-models, ai-selftest, status]
+      url:
+        description: "Nur für 'discover': Seiten-URL (Feeds/Sitemaps/YouTube/PDF-Links finden)"
+        type: string
+        default: ""
+      loop_minutes:
+        description: "Turbo-Modus für diesen Lauf (Minuten, 0 = aus). Leer = Repository-Variable RADAR_LOOP_MINUTES"
+        type: string
+        default: ""
+      dry_run:
+        description: "Nichts senden (nur loggen)"
+        type: boolean
+        default: false
+
+# Nie zwei Läufe gleichzeitig (SQLite-Datei!). Wartende Läufe werden nicht abgebrochen.
+concurrency:
+  group: mesc-pyro-radar
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # nur für den seltenen Heartbeat-Commit (verhindert die automatische Abschaltung nach 60 Tagen Inaktivität)
+  actions: write    # nur zum Löschen alter State-Caches
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PYTHONUNBUFFERED: "1"
+      TZ: Europe/Berlin
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      OPENROUTER_MODEL: ${{ secrets.OPENROUTER_MODEL }}
+      OPENROUTER_FALLBACK_MODEL: ${{ secrets.OPENROUTER_FALLBACK_MODEL }}
+      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+      NTFY_SERVER: ${{ secrets.NTFY_SERVER }}
+      NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      SMTP_EMAIL: ${{ secrets.SMTP_EMAIL }}
+      SMTP_APP_PASSWORD: ${{ secrets.SMTP_APP_PASSWORD }}
+      EMAIL_TO: ${{ secrets.EMAIL_TO }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+      NOTIFY_PROVIDERS: ${{ secrets.NOTIFY_PROVIDERS }}
+      DB_PATH: data/radar.sqlite
+      # Turbo-Modus: schnelle Zwischenabfragen alle ~2 Min. innerhalb des Laufs (leer/0 = aus). Empfehlung in der Saison: 8
+      LOOP_MINUTES: ${{ inputs.loop_minutes || vars.RADAR_LOOP_MINUTES }}
+    steps:
+      - name: Code holen
+        uses: actions/checkout@v4
+
+      - name: Python einrichten
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Abhängigkeiten installieren
+        run: pip install -r requirements.txt
+
+      # State = SQLite-Datei im Actions-Cache (privat für dieses Repository, nicht öffentlich herunterladbar).
+      # Jeder Lauf speichert unter eigenem Schlüssel; restore-keys holt den jeweils neuesten Stand.
+      - name: State wiederherstellen
+        uses: actions/cache/restore@v4
+        with:
+          path: data/radar.sqlite
+          key: radar-state-${{ github.run_id }}
+          restore-keys: |
+            radar-state-
+
+      - name: Monitor ausführen
+        env:
+          INPUT_COMMAND: ${{ inputs.command }}       # Eingaben nie direkt in die Shell einsetzen (Injection-Schutz)
+          INPUT_URL: ${{ inputs.url }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=()
+          if [ "$INPUT_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          if [ -n "$INPUT_URL" ]; then args+=(--url "$INPUT_URL"); fi
+          python -m app "${INPUT_COMMAND:-run}" "${args[@]}"
+
+      - name: State speichern
+        if: always() && hashFiles('data/radar.sqlite') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: data/radar.sqlite
+          key: radar-state-${{ github.run_id }}
+
+      - name: Alte State-Caches löschen (die 2 neuesten bleiben)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list --key radar-state- --sort created_at --order desc --limit 100 --json id --jq '.[2:][].id' \
+            | xargs -r -n1 gh cache delete || true
+
+      # Öffentliche Repos: GitHub deaktiviert Zeitpläne nach 60 Tagen ohne Repository-Aktivität.
+      # Ein Mini-Commit alle ~25 Tage hält das Repository "aktiv". (Nicht live getestet, siehe README.)
+      - name: Heartbeat (alle ~25 Tage)
+        if: github.event_name == 'schedule'
+        run: |
+          # Zeitstempel aus dem Dateiinhalt lesen (checkout ist flach; `git log` würde den Commit nicht zuverlässig finden)
+          last=0
+          if [ -f .github/heartbeat.txt ]; then last=$(date -d "$(cat .github/heartbeat.txt)" +%s 2>/dev/null || echo 0); fi
+          now=$(date +%s)
+          if [ $((now - last)) -gt $((25*24*3600)) ]; then
+            date -u +"%Y-%m-%dT%H:%M:%SZ" > .github/heartbeat.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .github/heartbeat.txt
+            git commit -m "chore: heartbeat" && git push || echo "Heartbeat-Push fehlgeschlagen (unkritisch)"
+          fi

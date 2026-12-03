@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SYNTHETISCHE Fixture im bekannten Format der YouTube-Kanal-Feeds (nicht live erfasst). Fiktiver Kanal! -->
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <link rel="self" href="http://www.youtube.com/feeds/videos.xml?channel_id=UCtestTESTtestTESTtest12"/>
+ <id>yt:channel:UCtestTESTtestTESTtest12</id>
+ <yt:channelId>UCtestTESTtestTESTtest12</yt:channelId>
+ <title>Test Pyro Kanal</title>
+ <author><name>Test Pyro Kanal</name><uri>https://www.youtube.com/channel/UCtestTESTtestTESTtest12</uri></author>
+ <published>2015-01-01T10:00:00+00:00</published>
+ <entry>
+  <id>yt:video:AAAAAAAAAAA</id><yt:videoId>AAAAAAAAAAA</yt:videoId><yt:channelId>UCtestTESTtestTESTtest12</yt:channelId>
+  <title>Lidl Feuerwerk 2026 Prospekt – alle Neuheiten</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=AAAAAAAAAAA"/>
+  <author><name>Test Pyro Kanal</name></author>
+  <published>2026-12-01T12:00:00+00:00</published><updated>2026-12-01T12:30:00+00:00</updated>
+  <media:group><media:title>Lidl Feuerwerk 2026 Prospekt – alle Neuheiten</media:title>
+   <media:description>Wir schauen uns den neuen Lidl Prospekt an.</media:description>
+   <media:community><media:starRating count="900" average="5.00" min="1" max="5"/><media:statistics views="15000"/></media:community></media:group>
+ </entry>
+ <entry>
+  <id>yt:video:BBBBBBBBBBB</id><yt:videoId>BBBBBBBBBBB</yt:videoId><yt:channelId>UCtestTESTtestTESTtest12</yt:channelId>
+  <title>Silvester Vlog</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=BBBBBBBBBBB"/>
+  <author><name>Test Pyro Kanal</name></author>
+  <published>2026-11-20T12:00:00+00:00</published><updated>2026-11-20T12:30:00+00:00</updated>
+  <media:group><media:title>Silvester Vlog</media:title><media:description>Vlog.</media:description>
+   <media:community><media:starRating count="100" average="5.00" min="1" max="5"/><media:statistics views="5000"/></media:community></media:group>
+ </entry>
+</feed>
