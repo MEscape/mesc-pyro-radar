@@ -80,6 +80,14 @@ MIGRATIONS: list[str] = [
     ALTER TABLE items ADD COLUMN video_score INTEGER DEFAULT 0;
     CREATE INDEX idx_items_video ON items(video_score);
     """,
+    # v4 - Lauf-Protokoll (Betriebsüberwachung: Lücken zwischen Läufen sichtbar machen)
+    """
+    CREATE TABLE runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, started_at TEXT NOT NULL, trigger TEXT, cycles INTEGER DEFAULT 1,
+        polled INTEGER DEFAULT 0, new_items INTEGER DEFAULT 0, notified INTEGER DEFAULT 0
+    );
+    CREATE INDEX idx_runs_started ON runs(started_at);
+    """,
 ]
 
 
@@ -203,6 +211,26 @@ class Database:
 
     def last_snapshot(self, item_id: str) -> sqlite3.Row | None:
         return self.conn.execute("SELECT * FROM snapshots WHERE item_id=? ORDER BY ts DESC LIMIT 1", (item_id,)).fetchone()
+
+    # -- Lauf-Protokoll ------------------------------------------------------------------
+    def last_run_start(self) -> datetime | None:
+        from app.utils.helpers import from_iso
+        r = self.conn.execute("SELECT started_at FROM runs ORDER BY started_at DESC LIMIT 1").fetchone()
+        return from_iso(r[0]) if r else None
+
+    def record_run(self, started: datetime, trigger: str, cycles: int, polled: int, new_items: int, notified: int) -> None:
+        self.conn.execute("INSERT INTO runs(started_at,trigger,cycles,polled,new_items,notified) VALUES(?,?,?,?,?,?)",
+                          (to_iso(started), trigger, cycles, polled, new_items, notified))
+
+    def run_stats(self, since: datetime) -> dict:
+        from app.utils.helpers import from_iso
+        rows = self.conn.execute("SELECT started_at, trigger FROM runs WHERE started_at>=? ORDER BY started_at", (to_iso(since),)).fetchall()
+        ts = [from_iso(r[0]) for r in rows]
+        gaps = [(b - a).total_seconds() / 60 for a, b in zip(ts, ts[1:])]
+        by: dict[str, int] = {}
+        for r in rows:
+            by[r[1] or "?"] = by.get(r[1] or "?", 0) + 1
+        return {"runs": len(rows), "max_gap_min": max(gaps) if gaps else 0.0, "triggers": by}
 
     # -- Quellenzustand -------------------------------------------------------------
     def get_source_state(self, source_id: str) -> sqlite3.Row:

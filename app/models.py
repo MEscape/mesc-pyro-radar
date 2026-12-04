@@ -148,6 +148,8 @@ class Settings(BaseModel):
     deep_fetch: dict[str, Any] = Field(default_factory=dict)
     season: dict[str, Any] = Field(default_factory=dict)
     loop: dict[str, Any] = Field(default_factory=dict)
+    youtube_api: dict[str, Any] = Field(default_factory=dict)
+    watchdog: dict[str, Any] = Field(default_factory=dict)
     opportunity: dict[str, Any] = Field(default_factory=dict)
     trends: dict[str, Any] = Field(default_factory=dict)
     pdf: dict[str, Any] = Field(default_factory=dict)

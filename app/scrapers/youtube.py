@@ -12,6 +12,7 @@ import xml.etree.ElementTree as ET
 from app.models import RawItem
 from app.scrapers.base import Scraper, ScrapeResult
 from app.scrapers.discovery import resolve_youtube_channel
+from app.scrapers.youtube_api import YouTubeApiError, YouTubeQuotaExceeded
 from app.utils.helpers import clean_text, parse_dt, safe_xml_root, to_iso, utcnow
 
 log = logging.getLogger("radar.youtube")
@@ -58,6 +59,35 @@ def parse_youtube_feed(xml_text: str, source_id: str, role: str = "source") -> t
 
 
 class YouTubeScraper(Scraper):
+    api = None          # YouTubeApi (wird von get_scraper gesetzt, wenn YOUTUBE_API_KEY vorhanden)
+
+    def _fetch_api(self) -> ScrapeResult:
+        """Offizielle API: Uploads-Playlist + Statistiken. Der Kanaltitel wird weiterhin gegen expected_title geprüft."""
+        s = self.source
+        cid = (s.channel_id or "").strip()
+        if not cid:
+            row = self.db.conn.execute("SELECT channel_id FROM resolved_channels WHERE source_id=?", (s.id,)).fetchone()
+            cid = row[0] if row else ""
+        if not cid and s.handle:
+            ch = self.api.channel_by_handle(s.handle)
+            if not ch:
+                return ScrapeResult(status="error", error=f"Handle '{s.handle}' nicht gefunden")
+            cid = ch["id"]
+            self.db.conn.execute("INSERT OR REPLACE INTO resolved_channels(source_id,channel_id,title,resolved_at) VALUES(?,?,?,?)",
+                                 (s.id, cid, ch["title"], to_iso(utcnow())))
+        if not cid:
+            return ScrapeResult(status="skipped", error="weder channel_id noch handle konfiguriert (python -m app resolve-channels zeigt Kandidaten)")
+        title, vids = self.api.uploads(cid)
+        if vids and not title_matches(s.expected_title, title):
+            self.db.conn.execute("DELETE FROM resolved_channels WHERE source_id=?", (s.id,))
+            return ScrapeResult(status="error", error=f"Kanaltitel '{title}' passt nicht zu erwartet '{s.expected_title}' – übersprungen")
+        stats = self.api.video_stats([v["id"] for v in vids])
+        items = [RawItem(source_id=s.id, external_id=v["id"], url=f"https://www.youtube.com/watch?v={v['id']}", title=v["title"] or v["id"],
+                         text=v["description"], author=v["channel"] or title, published_at=v["published"], kind="video",
+                         view_count=(stats.get(v["id"]) or {}).get("views"),
+                         extra={"channel": title, "ratings": (stats.get(v["id"]) or {}).get("likes"),
+                                "comments": (stats.get(v["id"]) or {}).get("comments"), "role": s.role, "via": "api"}) for v in vids]
+        return ScrapeResult(items=items, info={"channel_title": title, "channel_id": cid, "via": "api"})
     def _resolve_channel_id(self) -> tuple[str | None, str | None]:
         s = self.source
         if s.channel_id:
@@ -76,10 +106,19 @@ class YouTubeScraper(Scraper):
         return None, "weder channel_id noch handle konfiguriert"
 
     def _fetch(self) -> ScrapeResult:
+        if self.api is not None and self.api.available():
+            try:
+                return self._fetch_api()
+            except YouTubeQuotaExceeded as exc:
+                log.warning("%s: %s – versuche RSS", self.source.id, exc)       # Rückfall auf RSS (falls robots.txt es erlaubt)
+            except YouTubeApiError as exc:
+                return ScrapeResult(status="error", error=f"YouTube-API: {exc}")
         cid, err = self._resolve_channel_id()
         if not cid:
             return ScrapeResult(status="skipped", error=err)
         res = self.http.get(FEED.format(cid=cid))
+        if res.robots_disallowed:
+            return ScrapeResult(status="skipped", error="YouTube-RSS per robots.txt gesperrt – YOUTUBE_API_KEY setzen (kostenlos, siehe README)")
         if not res.ok:
             return self.from_http_error(res)
         try:

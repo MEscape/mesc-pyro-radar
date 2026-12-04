@@ -1,7 +1,9 @@
 name: MESC Pyro Radar
 
 # Zeitplan: alle 10 Minuten (versetzt auf :03/:13/..., weil volle Viertelstunden bei GitHub besonders überlastet sind).
-# GitHub garantiert KEINE Pünktlichkeit: Läufe können sich verzögern oder (bei hoher Last) ausfallen. Details: README.
+# GitHub garantiert KEINE Pünktlichkeit: Läufe können sich verzögern oder (bei hoher Last) ganz ausfallen. Workarounds (README):
+#   1) Selbst-Neustart-Kette: Repository-Variable RADAR_SELF_CHAIN=on  (jeder Lauf startet den nächsten; cron bleibt als Wächter)
+#   2) externer Auslöser (cron-job.org -> workflow_dispatch)   3) Dead-Man's-Switch (HEALTHCHECKS_URL)
 # Ändern: nur die cron-Zeile anpassen (Minimum bei GitHub: 5 Minuten).
 on:
   schedule:
@@ -58,7 +60,16 @@ jobs:
       DB_PATH: data/radar.sqlite
       # Turbo-Modus: schnelle Zwischenabfragen alle ~2 Min. innerhalb des Laufs (leer/0 = aus). Empfehlung in der Saison: 8
       LOOP_MINUTES: ${{ inputs.loop_minutes || vars.RADAR_LOOP_MINUTES }}
+      # Selbst-Neustart-Kette (Variablen, keine Secrets): on = nach jedem Lauf den nächsten per workflow_dispatch anstoßen
+      RADAR_SELF_CHAIN: ${{ vars.RADAR_SELF_CHAIN }}
+      RADAR_MIN_SPACING_MINUTES: ${{ vars.RADAR_MIN_SPACING_MINUTES }}
+      YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+      HEALTHCHECKS_URL: ${{ secrets.HEALTHCHECKS_URL }}
     steps:
+      - name: Startzeit merken
+        id: t0
+        run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
+
       - name: Code holen
         uses: actions/checkout@v4
 
@@ -110,7 +121,7 @@ jobs:
       # Öffentliche Repos: GitHub deaktiviert Zeitpläne nach 60 Tagen ohne Repository-Aktivität.
       # Ein Mini-Commit alle ~25 Tage hält das Repository "aktiv". (Nicht live getestet, siehe README.)
       - name: Heartbeat (alle ~25 Tage)
-        if: github.event_name == 'schedule'
+        if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && (inputs.command == 'run' || inputs.command == ''))
         run: |
           # Zeitstempel aus dem Dateiinhalt lesen (checkout ist flach; `git log` würde den Commit nicht zuverlässig finden)
           last=0
@@ -123,3 +134,21 @@ jobs:
             git add .github/heartbeat.txt
             git commit -m "chore: heartbeat" && git push || echo "Heartbeat-Push fehlgeschlagen (unkritisch)"
           fi
+
+      # Selbst-Neustart: Der nächste Lauf wird per workflow_dispatch angestoßen (die dokumentierte Ausnahme: Ereignisse des GITHUB_TOKEN lösen
+      # sonst keine neuen Läufe aus). Mindestabstand zwischen Laufstarts (Standard 5 Min.), damit nie im Sekundentakt gelaufen wird.
+      # Begrenzung: Die Concurrency-Gruppe lässt höchstens 1 laufenden + 1 wartenden Lauf zu. Abbruch durch Menschen stoppt die Kette
+      # (!cancelled()). Notbremse: Variable RADAR_SELF_CHAIN auf off setzen oder den Workflow deaktivieren.
+      - name: Nächsten Lauf anstoßen (Selbst-Neustart)
+        if: ${{ !cancelled() && env.RADAR_SELF_CHAIN == 'on' && inputs.dry_run != true && (github.event_name == 'schedule' || inputs.command == '' || inputs.command == 'run') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          START: ${{ steps.t0.outputs.start }}
+        run: |
+          spacing="${RADAR_MIN_SPACING_MINUTES:-5}"
+          case "$spacing" in ''|*[!0-9]*) spacing=5 ;; esac
+          [ "$spacing" -lt 2 ] && spacing=2
+          now=$(date +%s)
+          wait=$(( START + spacing*60 - now ))
+          if [ "$wait" -gt 0 ]; then echo "Warte $wait s bis zum Mindestabstand"; sleep "$wait"; fi
+          gh workflow run monitor.yml --ref "$GITHUB_REF_NAME" -f command=run || echo "Dispatch fehlgeschlagen (cron bleibt als Wächter aktiv)"

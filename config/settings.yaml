@@ -11,6 +11,8 @@ http:
   min_delay_seconds: 2.0          # Mindestabstand zwischen Requests an denselben Host
   max_requests_per_host_per_run: 40
   retries: 2
+  host_delays:                    # Mindestabstand (Sekunden) für bestimmte Hosts
+    api.gdeltproject.org: 6.0     # GDELT bittet um höchstens 1 Anfrage pro 5 Sekunden
 
 scoring:
   # Benachrichtigungs-Schwellen (Gesamtscore 0-100)
@@ -98,6 +100,13 @@ opportunity:                   # VIDEO-CHANCEN: wie früh/exklusiv ist ein Thema
   min_priority_for_video_push: 55
   scoop_score: 82              # ab hier "[SCOOP]" im Titel: heiß UND (in überwachten Kanälen) noch kein Konkurrenzvideo
   oembed_per_cycle: 3          # YouTube-Titel/Kanal zu im Thread verlinkten Videos nachschlagen (öffentlich, ohne API-Key)
+
+youtube_api:                   # offizielle YouTube Data API v3 (kostenloses Kontingent 10.000 Einheiten/Tag)
+  daily_units: 8000            # lokales Tagesbudget; 2 Einheiten je Kanal-Abruf, Kanalsuche 100
+
+watchdog:                      # Betriebsüberwachung
+  gap_minutes: 45              # Lücke zwischen zwei Läufen ab der gewarnt wird (GitHub-Zeitplan unzuverlässig)
+  cooldown_hours: 6
 
 trends:                        # TREND-ERKENNUNG: Begriffe, die plötzlich in mehreren Funden auftauchen
   enabled: true

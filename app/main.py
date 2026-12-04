@@ -32,7 +32,9 @@ from app.scrapers.discovery import resolve_youtube_channel
 from app.scrapers.youtube import title_matches
 from datetime import timedelta
 
-from app.utils.helpers import fmt_berlin, from_iso, utcnow
+from app.notifications.base import Notification as _N
+from app.utils.health import ping as health_ping
+from app.utils.helpers import fmt_berlin, from_iso, to_iso, utcnow
 from app.utils.http import HttpClient
 from app.utils.logging import setup_logging
 
@@ -42,7 +44,7 @@ def make_http(cfg: AppConfig) -> HttpClient:
     return HttpClient(user_agent=h.get("user_agent", "MESC-Pyro-Radar/1.0"), connect_timeout=h.get("connect_timeout", 8),
                       read_timeout=h.get("read_timeout", 20), max_bytes=h.get("max_bytes", 3_000_000),
                       min_delay=h.get("min_delay_seconds", 2.0), max_per_host=h.get("max_requests_per_host_per_run", 40),
-                      retries=h.get("retries", 2))
+                      retries=h.get("retries", 2), host_delays=h.get("host_delays"))
 
 
 def make_ai(cfg: AppConfig, db: Database) -> AIAnalyzer:
@@ -62,6 +64,13 @@ def cmd_run(cfg: AppConfig, args) -> int:
             log.info("Aktive Provider: %s", ", ".join(notifier.names))
         ai = make_ai(cfg, db)
         http = make_http(cfg)
+        run_started = utcnow()
+        trigger = os.environ.get("GITHUB_EVENT_NAME", "lokal")
+        prev_start = db.last_run_start()
+        gap_min = (run_started - prev_start).total_seconds() / 60 if prev_start else None
+        if gap_min is not None:
+            log.info("Trigger: %s · Abstand zum vorherigen Lauf: %.0f Min.", trigger, gap_min)
+        _watchdog(cfg, db, notifier, gap_min, run_started)
         minutes = loop_minutes(cfg, os.environ.get("LOOP_MINUTES"))
         if minutes:
             log.info("Turbo-Modus: schnelle Abfragen alle %ss für ~%d Min.", (cfg.settings.loop or {}).get("fast_interval_seconds", 120), minutes)
@@ -80,6 +89,9 @@ def cmd_run(cfg: AppConfig, args) -> int:
         stats, cycles = run_cycles(cfg, db, http, notifier, ai, minutes=minutes, after_cycle=after_cycle)
         now = utcnow()
         digest_path = digest_paths[-1] if digest_paths else None
+        db.record_run(run_started, trigger, cycles, stats.polled, stats.new_items, stats.notified)
+        if cfg.env.healthchecks_url:
+            log.info("Healthcheck-Ping: %s", "ok" if health_ping(cfg.env.healthchecks_url) else "fehlgeschlagen")
         week_key = now.strftime("%G-W%V")
         if db.kv_get("last_prune") != week_key:
             db.prune(cfg.settings.retention_days)
@@ -95,13 +107,29 @@ def cmd_run(cfg: AppConfig, args) -> int:
             log.warning(n)
         if digest_path:
             log.info("Tagesbericht: %s", digest_path)
-        _write_step_summary(stats, notifier, digest_path)
+        _write_step_summary(stats, notifier, digest_path, trigger, gap_min)
         return 0
     finally:
         db.close()
 
 
-def _write_step_summary(stats, notifier, digest_path) -> None:
+def _watchdog(cfg: AppConfig, db: Database, notifier, gap_min: float | None, now) -> None:
+    """Meldet Lücken zwischen Läufen (GitHub-Zeitplan feuert nicht zuverlässig) – höchstens 1x pro Cooldown."""
+    wd = cfg.settings.watchdog or {}
+    if gap_min is None or gap_min < float(wd.get("gap_minutes", 45)) or not (notifier.providers or notifier.dry_run):
+        return
+    last = from_iso(db.kv_get("watchdog_alert"))
+    if last and (now - last).total_seconds() < float(wd.get("cooldown_hours", 6)) * 3600:
+        return
+    ok = notifier.send(_N(title=f"Betriebs-Hinweis: {gap_min:.0f} Min. ohne Lauf", priority=2, kind="system", tags=["warning"],
+                          message=(f"Zwischen den letzten beiden Läufen lagen {gap_min:.0f} Minuten (erwartet ≈ 10). Der GitHub-Zeitplan feuert "
+                                   "nicht zuverlässig – in der Zwischenzeit könnten Funde verspätet gemeldet worden sein.\n"
+                                   "Abhilfe (README → 'Wiederanlauf-Workarounds'): Variable RADAR_SELF_CHAIN=on und/oder externer Auslöser (cron-job.org).")))
+    if ok:
+        db.kv_set("watchdog_alert", to_iso(now) or "")
+
+
+def _write_step_summary(stats, notifier, digest_path, trigger: str = "", gap_min: float | None = None) -> None:
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if not path:
         return
@@ -109,11 +137,18 @@ def _write_step_summary(stats, notifier, digest_path) -> None:
              f"- Quellen abgefragt: **{stats.polled}** (nicht fällig: {stats.skipped_not_due})",
              f"- Neu: **{stats.new_items}**, Updates: {stats.updated_items}, Baseline (still): {stats.baseline_items}",
              f"- Benachrichtigungen gesendet: **{stats.notified}** (fehlgeschlagen: {stats.notify_failed}); Provider: {', '.join(notifier.names) or 'keine'}",
-             f"- KI: {json.dumps(stats.ai, ensure_ascii=False)}"]
+             f"- KI: {json.dumps(stats.ai, ensure_ascii=False)}",
+             f"- Trigger: `{trigger}`" + (f" · Abstand zum vorherigen Lauf: {gap_min:.0f} Min." if gap_min is not None else " · erster Lauf")]
     if stats.failed:
         lines += ["", "### Gestörte Quellen"] + [f"- {f}" for f in stats.failed]
     if stats.needs_config:
-        lines += ["", "### Quellen ohne Konfiguration"] + [f"- {f}" for f in stats.needs_config]
+        lines += ["", "### Quellen übersprungen (Konfiguration fehlt oder robots.txt/Sperre)"] + [f"- {f}" for f in stats.needs_config]
+    if stats.source_items:
+        zero = sorted(k for k, v in stats.source_items.items() if v == 0)
+        lines += ["", "### Funde je Quelle (letzter Zyklus)", "| Quelle | Funde |", "|---|---:|"]
+        lines += [f"| {k} | {v}{' ⚠' if v == 0 else ''} |" for k, v in sorted(stats.source_items.items(), key=lambda kv: -kv[1])]
+        if zero:
+            lines += ["", "⚠ **0 Funde** = Seite erreichbar, aber nichts erkannt (Selektor/Struktur prüfen oder Quelle abschalten): " + ", ".join(zero)]
     if digest_path:
         lines += ["", f"Tagesbericht erzeugt: `{Path(digest_path).name}`"]
     with open(path, "a", encoding="utf-8") as fh:
@@ -191,23 +226,44 @@ def cmd_check_sources(cfg: AppConfig, args) -> int:
 
 
 def cmd_resolve_channels(cfg: AppConfig, args) -> int:
+    """Mit YOUTUBE_API_KEY (empfohlen): Kandidaten MIT Abonnenten-/Videozahl zur Auswahl; ohne Key: Seiten-Auflösung (oft per robots.txt gesperrt)."""
+    from app.scrapers.youtube_api import YouTubeApi, YouTubeApiError
     setup_logging("WARNING")
     http = make_http(cfg)
-    for s in cfg.sources:
-        if s.type != "youtube_channel":
-            continue
-        ref = s.channel_id or s.handle
-        if not ref:
-            print(f"- {s.id}: nichts eingetragen. Trage `handle: \"<Handle ohne @>\"` oder `channel_id: \"UC…\"` in config/sources.yaml ein.")
-            continue
-        cid, title, err = resolve_youtube_channel(http, ref)
-        if not cid:
-            print(f"- {s.id}: ❌ {err}")
-            continue
-        verdict = "passt zu" if title_matches(s.expected_title, title) or title is None else "PASST NICHT zu"
-        print(f"- {s.id}: channel_id={cid}  Titel='{title}'  → {verdict} erwartet '{s.expected_title}'")
-        print(f"    RSS: https://www.youtube.com/feeds/videos.xml?channel_id={cid}")
-    return 0
+    db = Database(cfg.env.db_path)
+    try:
+        api = YouTubeApi(cfg.env.youtube_api_key, db) if cfg.env.youtube_api_key else None
+        if api is None:
+            print("ℹ️  Kein YOUTUBE_API_KEY gesetzt – YouTube sperrt Programme per robots.txt; Auflösung über die Seite kann scheitern.\n"
+                  "   Kostenloser Key: README → 'YouTube-Kanäle überwachen'.\n")
+        for s in cfg.sources:
+            if s.type != "youtube_channel":
+                continue
+            ref = s.channel_id or s.handle
+            try:
+                if api and ref:
+                    ch = api.channel_by_id(ref) if ref.startswith("UC") and len(ref) == 24 else api.channel_by_handle(ref)
+                    if not ch:
+                        print(f"- {s.id}: ❌ '{ref}' nicht gefunden")
+                        continue
+                    ok = title_matches(s.expected_title, ch["title"])
+                    print(f"- {s.id}: channel_id={ch['id']}  Titel='{ch['title']}'  Abos={ch['subscribers']}  Videos={ch['videos']}  "
+                          f"→ {'passt zu' if ok else 'PASST NICHT zu'} erwartet '{s.expected_title}'")
+                elif api and s.expected_title:
+                    print(f"- {s.id}: nichts eingetragen – Kandidaten für '{s.expected_title}' (100 API-Einheiten):")
+                    for c in api.search_channels(s.expected_title):
+                        print(f"    channel_id: \"{c['id']}\"   {c['title']}  ({c['subscribers']} Abos, {c['videos']} Videos)")
+                    print("    → passende ID in config/sources.yaml bei diesem Eintrag als channel_id eintragen.")
+                elif ref:
+                    cid, title, err = resolve_youtube_channel(http, ref)
+                    print(f"- {s.id}: " + (f"channel_id={cid}  Titel='{title}'" if cid else f"❌ {err}"))
+                else:
+                    print(f"- {s.id}: nichts eingetragen und kein API-Key für die Suche.")
+            except YouTubeApiError as exc:
+                print(f"- {s.id}: ❌ YouTube-API: {exc}")
+        return 0
+    finally:
+        db.close()
 
 
 def cmd_discover(cfg: AppConfig, args) -> int:

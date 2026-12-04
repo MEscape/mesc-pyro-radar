@@ -19,6 +19,7 @@ from app.notifications.base import (PRIORITY_BY_BAND, TAGS_BY_BAND, Notification
 from app.notifications.manager import NotificationManager
 from app.scrapers import get_scraper
 from app.scrapers.forum import fetch_latest_posts
+from app.scrapers.youtube_api import YouTubeApi
 from app.utils.deduplication import content_hash, find_related, item_id, topic_key, topic_tokens
 from app.utils.helpers import from_iso, in_season, to_iso, truncate, utcnow
 from app.utils.youtube_meta import oembed_lookup
@@ -41,6 +42,7 @@ class RunStats:
     notify_failed: int = 0
     ai: dict = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    source_items: dict = field(default_factory=dict)       # Funde je Quelle im Zyklus (0 = Selektor/Struktur prüfen)
 
 
 @dataclass
@@ -66,6 +68,8 @@ class Pipeline:
         self.sources = {s.id: s for s in cfg.sources}
         self.deep_used = 0
         self.oembed_used = 0
+        key = getattr(cfg.env, "youtube_api_key", "")
+        self.youtube_api = YouTubeApi(key, db, daily_units=int((cfg.settings.youtube_api or {}).get("daily_units", 8000))) if key else None
         self._monitored: bool | None = None
 
     # ------------------------------------------------------------------ Planung
@@ -116,7 +120,7 @@ class Pipeline:
 
     # ------------------------------------------------------------------ Quelle abfragen
     def _poll(self, src: Source, now: datetime) -> list[Event]:
-        scraper = get_scraper(src, self.http, self.db, self.cfg.keywords)
+        scraper = get_scraper(src, self.http, self.db, self.cfg.keywords, self.youtube_api)
         if scraper is None:
             self.stats.failed.append(f"{src.id}: unbekannter Typ {src.type}")
             return []
@@ -125,6 +129,8 @@ class Pipeline:
         st = self.db.get_source_state(src.id)
         self.db.record_source_run(src.id, res.status in ("ok", "not_modified"), getattr(self.http, "last_elapsed_ms", 0.0) or 0.0, len(res.items))
         fields: dict = {"last_polled_at": to_iso(now), "last_error": res.error}
+        if res.status in ("ok", "not_modified"):
+            self.stats.source_items[src.id] = len(res.items)
         events: list[Event] = []
         if res.status in ("ok", "not_modified"):
             fields.update(consecutive_failures=0, last_success_at=to_iso(now))
@@ -152,12 +158,16 @@ class Pipeline:
         elif res.status == "skipped":
             self.stats.needs_config.append(f"{src.id}: {res.error}")
             fields["consecutive_failures"] = st["consecutive_failures"] or 0
+            if res.error and "robots" in res.error.lower():      # robots.txt ändert sich selten: 24 h Pause statt Dauer-Versuch
+                fields["blocked_until"] = to_iso(now + timedelta(hours=24))
         else:
             fields["consecutive_failures"] = (st["consecutive_failures"] or 0) + 1
             self.stats.failed.append(f"{src.id}: {res.error}")
             if res.status == "blocked":
-                fields["blocked_until"] = to_iso(now + timedelta(hours=6))
-                log.warning("%s blockiert den Zugriff – 6 h Pause, kein Umgehungsversuch", src.id)
+                # Eskalierende Pause: 6 h, 12 h, 24 h ... höchstens 7 Tage. Bots werden ausgesperrt -> nie umgehen (kein UA-Tausch, kein Proxy).
+                pause = min(timedelta(days=7), timedelta(hours=6) * (2 ** min(st["consecutive_failures"] or 0, 5)))
+                fields["blocked_until"] = to_iso(now + pause)
+                log.warning("%s verweigert automatisierten Zugriff – %d h Pause, kein Umgehungsversuch", src.id, int(pause.total_seconds() // 3600))
         self.db.update_source_state(src.id, **fields)
         return events
 

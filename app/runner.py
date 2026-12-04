@@ -25,6 +25,8 @@ def merge_stats(total: RunStats, s: RunStats) -> RunStats:
             a.extend(x for x in b if x not in a)
         elif f.name == "ai":
             total.ai = b or a
+        elif isinstance(a, dict):
+            a.update(b)
     return total
 
 

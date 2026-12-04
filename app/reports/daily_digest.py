@@ -133,6 +133,11 @@ def build_digest(db: Database, cfg: AppConfig, now: datetime, hours: int = 24, h
         out.append("- Gestörte Quellen: " + "; ".join(h["failed"][:6]))
     if h.get("needs_config"):
         out.append("- Quellen ohne Konfiguration (übersprungen): " + "; ".join(h["needs_config"][:6]))
+    rs = db.run_stats(now - timedelta(hours=24))
+    if rs["runs"]:
+        trig = ", ".join(f"{k} {v}" for k, v in sorted(rs["triggers"].items()))
+        out.append(f"- Läufe in 24 h: {rs['runs']} ({trig}); größte Lücke zwischen zwei Läufen: {rs['max_gap_min']:.0f} Min."
+                   + (" ⚠ GitHub-Zeitplan unzuverlässig – README: 'Wiederanlauf-Workarounds'" if rs["max_gap_min"] >= int((cfg.settings.watchdog or {}).get("gap_minutes", 45)) else ""))
     ai_today = int(db.kv_get(f"ai_calls:{now.strftime('%Y-%m-%d')}", "0") or 0)
     budget = ai.daily_budget() if ai is not None else cfg.settings.ai.get("daily_budget", cfg.settings.ai.get("daily_budget_free_tier", 40))
     out.append(f"- KI-Anfragen heute (UTC): {ai_today} / {budget}")

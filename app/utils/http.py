@@ -41,11 +41,13 @@ class HttpClient:
     def __init__(self, user_agent: str, connect_timeout: float = 8, read_timeout: float = 20,
                  max_bytes: int = 3_000_000, min_delay: float = 2.0, max_per_host: int = 60,
                  retries: int = 2, session: requests.Session | None = None,
-                 sleep=time.sleep, clock=time.monotonic, respect_robots: bool = True):
+                 sleep=time.sleep, clock=time.monotonic, respect_robots: bool = True,
+                 host_delays: dict[str, float] | None = None):
         self.ua = user_agent
         self.timeout = (connect_timeout, read_timeout)
         self.max_bytes = max_bytes
         self.min_delay = min_delay
+        self.host_delays = {k.lower(): float(v) for k, v in (host_delays or {}).items()}   # Mindestabstand je Host (überschreibt min_delay)
         self.max_per_host = max_per_host
         self.retries = retries
         self.session = session or requests.Session()
@@ -93,7 +95,7 @@ class HttpClient:
     def _throttle(self, host: str) -> None:
         last = self._last.get(host)
         if last is not None:
-            wait = self.min_delay - (self._clock() - last)
+            wait = self.host_delays.get(host.lower(), self.min_delay) - (self._clock() - last)
             if wait > 0:
                 self._sleep(wait)
         self._last[host] = self._clock()
@@ -151,7 +153,11 @@ class HttpClient:
                 res.not_modified = True
                 return res
             low = res.text[:4000].lower()
-            if res.status in (403, 429, 503) and any(m in low for m in _BLOCK_MARKERS):
+            if res.status in (401, 403, 451):          # Zugriff verweigert: nicht wiederholen, nicht umgehen
+                res.blocked = True
+                res.error = f"blocked (HTTP {res.status})"
+                return res
+            if res.status in (429, 503) and any(m in low for m in _BLOCK_MARKERS):
                 res.blocked = True
                 res.error = f"blocked (HTTP {res.status})"
                 return res

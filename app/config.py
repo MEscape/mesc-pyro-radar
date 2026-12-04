@@ -66,6 +66,8 @@ class Env:
     email_to: str = ""
     email_always: bool = False
     discord_webhook_url: str = ""
+    youtube_api_key: str = ""
+    healthchecks_url: str = ""
     notify_providers: list[str] = field(default_factory=list)
     db_path: str = ""
     dry_run: bool = False
@@ -81,7 +83,7 @@ class Env:
             telegram_chat_id=g("TELEGRAM_CHAT_ID"), smtp_email=g("SMTP_EMAIL"),
             smtp_app_password=g("SMTP_APP_PASSWORD"), email_to=g("EMAIL_TO") or g("SMTP_EMAIL"),
             email_always=g("EMAIL_ALWAYS").lower() in ("1", "true", "yes"),
-            discord_webhook_url=g("DISCORD_WEBHOOK_URL"),
+            discord_webhook_url=g("DISCORD_WEBHOOK_URL"), youtube_api_key=g("YOUTUBE_API_KEY"), healthchecks_url=g("HEALTHCHECKS_URL"),
             notify_providers=[p.strip().lower() for p in g("NOTIFY_PROVIDERS").split(",") if p.strip()],
             db_path=g("DB_PATH", str(ROOT / "data" / "radar.sqlite")),
             dry_run=g("DRY_RUN").lower() in ("1", "true", "yes"),

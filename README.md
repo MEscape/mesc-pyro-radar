@@ -4,14 +4,15 @@ Automatisches Recherche- und Benachrichtigungssystem für den YouTube-Kanal **ME
 überwacht das FEUERWERK.net-Forum, Händler-/Prospektseiten, Branchen-News und YouTube-Kanäle, bewertet Funde
 (Regeln + kostenlose KI), erkennt Hype und schickt dir **Push-Nachrichten aufs Handy** – kostenlos, ohne eigene Domain, ohne eigenen Rechner.
 
-> **Ehrlicher Stand vorab:** Parser, Scoring, Datenbank, Benachrichtigungs- und KI-Logik sind getestet (120 automatische Tests,
-> siehe [Testmatrix](#testmatrix)). **Live-Zugriffe auf die Webseiten, ntfy, OpenRouter und GitHub Actions konnte ich in meiner
-> Entwicklungsumgebung nicht ausführen** (Netzwerk gesperrt). Der erste echte Praxistest passiert bei dir – dafür gibt es
-> die Befehle `test-notify` und `check-sources` (Schritt 9). Plane dafür 15 Minuten ein.
+> **Ehrlicher Stand:** Der erste **echte Lauf auf GitHub** (03.12.2026) hat funktioniert: 36 Quellen abgefragt, 630 Funde als stille Baseline gespeichert,
+> ntfy aktiv, 26 Quellen erreichbar. Er hat aber auch Praxisprobleme gezeigt, die in dieser Version behoben bzw. mit legitimen Alternativen gelöst sind
+> (siehe [Praxislauf-Ergebnisse](#praxislauf-ergebnisse-03122026)). Logik, Parser, Scoring, Datenbank usw. sind mit 133 automatischen Tests geprüft
+> ([Testmatrix](#testmatrix)); **YouTube-API, GDELT und die Selbst-Neustart-Kette sind neu und noch nicht live erprobt** – dafür gibt es `check-sources`/`resolve-channels`.
 
 ---
 
 ## Inhalt
+0. [Praxislauf-Ergebnisse (03.12.2026) & Workarounds](#praxislauf-ergebnisse-03122026)
 1. [Was das System tut](#was-das-system-tut)
 2. [Recherche-Ergebnisse (Stand 01.12.2026)](#recherche-ergebnisse)
 3. [Architektur & warum sie die beste kostenlose Lösung ist](#architektur)
@@ -24,6 +25,20 @@ Automatisches Recherche- und Benachrichtigungssystem für den YouTube-Kanal **ME
 10. [Testmatrix](#testmatrix)
 11. [Grenzen & bekannte Risiken](#grenzen)
 12. [Projektstruktur](#struktur)
+
+---
+
+## Praxislauf-Ergebnisse (03.12.2026)
+
+| Beobachtung im echten Lauf | Ursache | Maßnahme (ohne Umgehung von Sperren) |
+|---|---|---|
+| `Baseline (still): 630`, 0 Meldungen | **Normal.** Der erste Lauf je Quelle merkt sich nur den Ist-Stand, damit keine Flut alter Funde kommt | Meldungen kommen ab dem 2. Lauf, sobald etwas *Neues* erscheint. Funktioniert die Zustellung? → Run workflow → `test-notify` |
+| `feuerwerk_db_neuheiten`, `feuerwerk_db_videos`, `shop_mueller`: **HTTP 403** | Die Betreiber sperren automatisierten Zugriff | **Deaktiviert**, nicht umgangen (kein User-Agent-Tausch, kein Proxy). Deren Inhalte erscheinen ohnehin im Forum (Prospekte/Neuigkeiten), in der Vitrine und in den Suchen. 403 pausiert Quellen künftig eskalierend (6 h → 12 h → 24 h … max. 7 Tage) |
+| `yt_*`: **robots.txt verbietet Abruf** (YouTube-RSS) | YouTube sperrt Programme für die Feeds | **Offizielle YouTube Data API** (kostenlos, eigener Key) → [Anleitung](#youtube-kanäle-überwachen-youtube_api_key) |
+| `search_*`: **robots.txt verbietet Abruf** (Google-News-Suche) | Google sperrt die Such-RSS für Programme | Google-Quellen deaktiviert; **GDELT** (kostenlose, für Programme gedachte Nachrichten-API) als Ersatz: `gdelt_neuheiten/discounter/hersteller/recht` |
+| **GitHub startet den Zeitplan nicht zuverlässig / gar nicht** | Bekannte GitHub-Eigenheit: `schedule`-Läufe verzögern oder fallen aus (Community-Berichte 2026) | [Wiederanlauf-Workarounds](#wiederanlauf-workarounds-wenn-github-den-zeitplan-nicht-startet) (Selbst-Neustart-Kette, externer Auslöser, Wächter) |
+
+Neu in der Laufzusammenfassung (Actions → Lauf → *Summary*): **Trigger** (`schedule`/`workflow_dispatch`), **Abstand zum vorherigen Lauf**, **Funde je Quelle** (`0 ⚠` = erreichbar, aber nichts erkannt → Selektor prüfen oder Quelle abschalten). Erreichbar im Praxislauf waren u. a. alle Forum-Rubriken, `forum_html_home` (Aufrufzahlen!), Vitrine (5 Seiten), Hagebau, Sonderpreis, Franken Pyro, VLB, Röder (Shop+News), WECO, VPI – sie sind jetzt als `verified: true` markiert (*erreichbar* ≠ *liefert Treffer*).
 
 ---
 
@@ -57,11 +72,18 @@ Automatisches Recherche- und Benachrichtigungssystem für den YouTube-Kanal **ME
 | Prospekt-Rubrik enthält genau die Signale, die dich interessieren (Lidl/Hagebau/Müller/Thomas Philipps …) | Rubrik 107 mit Priorität 5 und 10-Min-Intervall |
 
 ### YouTube-Kanäle: Pyro Phoenix & PyroStop
-**Ich konnte beide Kanäle selbst nicht verifizieren** (Websuche ohne belegbaren Treffer; YouTube-Feeds waren für mein Abruf-Werkzeug gesperrt). In `sources.yaml` sind zwei Channel-IDs **aus einer anderen Quelle** eingetragen
-(`UC8zEy-DDF_vkrBe6HdUWlLg` = Pyro Phoenix, `UCB3taREyPtaqeAZDL_tTqHQ` = PyroStop). **Sie gelten als ungeprüft.** Der Schutz dagegen, dass dadurch ein falscher Kanal überwacht wird:
-* Bei **jedem Abruf** muss der Kanaltitel im Feed zu `expected_title` („Pyro Phoenix“ bzw. „PyroStop“) passen – sonst wird der Kanal mit Fehlermeldung abgelehnt, nichts wird übernommen.
-* `check-sources` und `resolve-channels` zeigen dir den echten Kanalnamen. Stimmt er nicht: Handle/ID in `sources.yaml` korrigieren.
-* Technik (kein API-Key, kostenlos): öffentlicher Feed `https://www.youtube.com/feeds/videos.xml?channel_id=UC…` mit den neuesten ~15 Videos inkl. Aufrufzahl (Parser mit synthetischer Fixture getestet). Community-Posts sind per RSS nicht verfügbar → nicht unterstützt.
+Im Praxislauf bestätigt: YouTube **verbietet per robots.txt** den RSS-Abruf durch Programme – das System respektiert das und umgeht es nicht. Stattdessen nutzt es die **offizielle YouTube Data API v3** (kostenlos, 10.000 Einheiten/Tag; pro Kanal-Abruf 2 Einheiten ≈ 1.440/Tag bei 5 Kanälen im 10-Min-Takt; lokales Tagesbudget 8.000). Ohne Key werden diese Quellen übersprungen.
+* Die Channel-IDs von Pyro Phoenix/PyroStop in `sources.yaml` stammen aus einer anderen Quelle und sind **ungeprüft**. Schutz: Der Kanaltitel muss bei **jedem** Abruf zu `expected_title` passen, sonst wird der Kanal abgelehnt.
+* Mit API-Key zeigt `resolve-channels` die echten Kanäle samt **Abonnenten- und Videozahl** und bei leeren Einträgen **Kandidaten zur Suche** – du wählst bewusst aus.
+* Community-Posts gibt es per API/RSS nicht → nicht unterstützt.
+
+### YouTube-Kanäle überwachen (YOUTUBE_API_KEY)
+1. <https://console.cloud.google.com> → oben **Projekt auswählen → Neues Projekt** (Name egal) → *Erstellen*.
+2. **APIs & Dienste → Bibliothek** → „**YouTube Data API v3**“ suchen → **Aktivieren**.
+3. **APIs & Dienste → Anmeldedaten → Anmeldedaten erstellen → API-Schlüssel**. Danach **Schlüssel einschränken**: *API-Einschränkungen* → nur „YouTube Data API v3“. (Keine Abrechnung nötig; das Kontingent ist kostenlos. Nur ein Schlüssel – keine OAuth-Daten.)
+4. Repo → Settings → Secrets and variables → Actions → **New repository secret** `YOUTUBE_API_KEY`.
+5. Run workflow → `resolve-channels`: Stimmen Kanalname/Abos? Falls nicht, passende `channel_id` aus den Kandidaten in `config/sources.yaml` eintragen.
+Fehlermeldung „API-Key ungültig oder … nicht aktiviert“ = Schritt 2/3 prüfen. „Tageskontingent erreicht“ = API pausiert bis morgen (Rückfall auf RSS nur, wenn robots.txt es erlaubt).
 
 ### Weitere Quellen
 Alle in `config/sources.yaml`, jeweils mit `verified`-Flag und Notiz:
@@ -70,6 +92,7 @@ Alle in `config/sources.yaml`, jeweils mit `verified`-Flag und Notiz:
 * **FEUERWERK-Datenbank** (Neuheiten, neue Videos), **VPI-Pressemitteilungen**, YouTube FEUERWERKnet.
 * **Such-RSS mit automatischem Jahr** (`{year}`/`{next_year}`): Feuerwerk-Neuheiten, Discounter-Prospekte (Lidl/Aldi/Kaufland/Norma/Penny/Thomas Philipps), Hersteller-Neuheiten, Böllerverbot/Recht.
 * **Händler:** Hagebau, Müller, Sonderpreis Baumarkt, Franken Pyro, VLB, Röder (Shop + News). **Hersteller:** WECO, VPI.
+* **Gesperrt/deaktiviert (Praxislauf):** `feuerwerk-datenbank.de` (403), Müller (403), Google-News-Such-RSS (robots.txt). Ersatz: GDELT-Nachrichten, Forum, Vitrine.
 * **Pyroland-Sitemap ist deaktiviert:** die Seite blockierte meinen Abruf per Bot-Erkennung. Zugriffssperren werden nicht umgangen.
 * Für Funke, Argento, NICO, COMET, Lesli, Iskra, Albert, Klasek habe ich **keine verifizierbaren offiziellen URLs** gefunden → deaktivierte Vorlagen. Deren Ankündigungen laufen bis dahin über Forum, Shops und Suchen.
 * Röder-News-URL, Händler-Seiten und Google-News: **nicht live geprüft** (`verified: false`). `check-sources` prüft alles für dich.
@@ -160,6 +183,32 @@ Für aussichtsreiche neue Funde liefert die KI zusätzlich **Hook, 3–5 belegba
 
 ---
 
+## Wiederanlauf-Workarounds (wenn GitHub den Zeitplan nicht startet)
+
+**Diagnose (2 Minuten):** Actions → *MESC Pyro Radar* → Liste der Läufe. (1) Gibt es Läufe mit Ereignis **schedule**, oder nur *workflow_dispatch* (manuell)? (2) Steht oben ein Hinweis „This scheduled workflow is disabled“? → *Enable workflow*. (3) Liegt `monitor.yml` im **Standard-Branch** (meist `main`)? Zeitpläne laufen nur dort. (4) Repo öffentlich? (5) Abstände: Die Summary zeigt „Abstand zum vorherigen Lauf“, der Tagesbericht „größte Lücke“, und bei ≥ 45 Min. kommt eine **Betriebs-Hinweis-Meldung** aufs Handy.
+
+### A) Selbst-Neustart-Kette (empfohlen, ohne Fremddienst)
+Jeder Lauf stößt am Ende **den nächsten per `workflow_dispatch`** an (das ist die dokumentierte Ausnahme, bei der Ereignisse des `GITHUB_TOKEN` neue Läufe auslösen dürfen). Der Zeitplan bleibt als Wächter, falls die Kette je abreißt.
+1. Repo → Settings → Secrets and variables → Actions → Reiter **Variables** → *New repository variable*: `RADAR_SELF_CHAIN` = `on`. Optional `RADAR_MIN_SPACING_MINUTES` = `5` (Mindestabstand zwischen Laufstarts, mind. 2).
+2. **Einmal anstoßen:** Actions → Run workflow (`run`). Danach läuft die Kette selbst.
+3. **Stoppen:** Variable auf `off` setzen/löschen, oder Workflow deaktivieren. Ein manuelles *Cancel* beendet die Kette ebenfalls.
+* Begrenzt durch die Concurrency-Gruppe: höchstens **1 laufender + 1 wartender** Lauf; Mindestabstand verhindert Sekundentakt. Einzelne Einträge „cancelled“ in der Liste sind normal (überzählige wartende Läufe).
+* Nachteil/ehrlich: Ein Lauf wartet bis zu `RADAR_MIN_SPACING_MINUTES` aktiv. Die GitHub-Bedingungen schließen projektfremde Nutzung aus (u. a. „serverless computing“) – Dauerbetrieb ist Grauzone; bitte aktuelle Bedingungen prüfen. Mit Turbo (`RADAR_LOOP_MINUTES`) kombinierbar, dann bestimmt dessen Dauer den Takt.
+
+### B) Externer Auslöser (cron-job.org, kostenlos, sehr regelmäßig)
+1. GitHub → Settings → Developer settings → **Fine-grained personal access tokens** → *Generate*: *Repository access*: **nur dieses Repo**; *Permissions → Actions: Read and write* (sonst nichts). Ablaufdatum setzen.
+2. <https://cron-job.org> → Konto → *Create cronjob*: URL `https://api.github.com/repos/<DEIN-NAME>/<REPO>/actions/workflows/monitor.yml/dispatches`, Methode **POST**, Intervall alle 5 Minuten. Unter *Advanced*: Header `Authorization: Bearer <TOKEN>`, `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`; Body `{"ref":"main","inputs":{"command":"run"}}`.
+3. Testen: *Test run* → Antwort **204**. Sicherheit: Das Token kann nur Läufe dieses einen Repos auslösen; trotzdem nur dort speichern und bei Verdacht sofort widerrufen. Funktioniert unabhängig vom GitHub-Zeitplan.
+
+### C) Wächter: Dead-Man's-Switch (empfohlen zusätzlich)
+Bleibt das System **ganz stehen**, kann es selbst nicht warnen. Deshalb pingt jeder Lauf optional eine URL, und ein Dienst alarmiert, wenn der Ping ausbleibt:
+1. <https://healthchecks.io> (kostenlos) → *Add Check*: *Period* 10 Min., *Grace Time* 30 Min., Benachrichtigung per E-Mail.
+2. Die **Ping-URL** als Secret `HEALTHCHECKS_URL` eintragen. Fertig – bleibt der Ping aus, bekommst du eine E-Mail.
+
+**Empfehlung:** A + C, bei Bedarf zusätzlich B.
+
+---
+
 ## Zusammenführung mit der „Single-File“-Version aus dem anderen Chat
 
 Ich habe die andere Datei geprüft und das Beste in dieses Projekt übernommen. Wichtig zu wissen (Prüfung teils live):
@@ -180,7 +229,7 @@ Ich habe die andere Datei geprüft und das Beste in dieses Projekt übernommen. 
 | Doppelte Meldungen | Dort können fehlgeschlagene Meldungen im Retry **und** im Hauptlauf doppelt gesendet werden. Hier ein Status je Fund |
 | `canonicalize_url` | Dort werden `www.` und fast alle Query-Parameter entfernt (Shop-Seiten mit `?page=` verschmelzen). Hier nur Tracking-Parameter |
 | Nur ntfy | Dort einziger Kanal. Hier modular (ntfy primär; Telegram/Discord/Gmail optional) |
-| Tests | Dort keine. Hier 120 |
+| Tests | Dort keine. Hier 133 |
 
 ---
 
@@ -275,6 +324,10 @@ Nur nötige Secrets setzen; nicht konfigurierte Kanäle bleiben aus.
 | `EMAIL_TO` | nein | Empfänger, Standard = `SMTP_EMAIL` |
 | `DISCORD_WEBHOOK_URL` | nein | Discord |
 | `NOTIFY_PROVIDERS` | nein | z. B. `ntfy,telegram` – schränkt Kanäle ein |
+| `YOUTUBE_API_KEY` | **empfohlen** | offizielle YouTube Data API (YouTube sperrt den RSS-Abruf) – Konkurrenz-Check, Kanal-Überwachung |
+| `HEALTHCHECKS_URL` | empfohlen | Dead-Man's-Switch-Ping nach jedem Lauf (z. B. healthchecks.io) |
+
+**GitHub-Variablen** (Reiter *Variables*, keine Secrets): `RADAR_SELF_CHAIN` (`on` = Selbst-Neustart-Kette), `RADAR_MIN_SPACING_MINUTES` (Standard 5), `RADAR_LOOP_MINUTES` (Turbo, z. B. `8`).
 
 Nicht gesetzte Secrets sind für GitHub leere Strings und gelten im Programm als „nicht konfiguriert“.
 
@@ -288,7 +341,9 @@ Nicht gesetzte Secrets sind für GitHub leere Strings und gelten im Programm als
 - [ ] ntfy-App installiert, Android: Akku-Optimierung aus
 - [ ] Zufälliges Topic erzeugt, in der App abonniert, als Secret `NTFY_TOPIC` gespeichert
 - [ ] OpenRouter-Key erstellt, als Secret `OPENROUTER_API_KEY` gespeichert
-- [ ] **Pyro Phoenix** und **PyroStop**: vorbelegte (ungeprüfte) IDs mit `resolve-channels`/`check-sources` kontrolliert – Kanalname stimmt? Sonst Handle/ID korrigieren
+- [ ] **YouTube-API-Key** erstellt, als Secret `YOUTUBE_API_KEY` gespeichert; `resolve-channels` ausgeführt
+- [ ] **Wiederanlauf:** Variable `RADAR_SELF_CHAIN` = `on` und einmal manuell gestartet; **Wächter** `HEALTHCHECKS_URL` eingerichtet
+- [ ] **Pyro Phoenix** und **PyroStop**: vorbelegte (ungeprüfte) IDs mit `resolve-channels` (mit API-Key) kontrolliert – Kanalname/Abos stimmen? Sonst `channel_id` aus den Kandidaten eintragen
 - [ ] Workflow manuell: `test-notify` → Nachricht kam an
 - [ ] Workflow manuell: `check-sources` → defekte Quellen korrigiert oder abgeschaltet
 - [ ] Workflow manuell: `run` (stiller Baseline-Lauf), danach läuft der Zeitplan
@@ -356,7 +411,7 @@ Lokaler Betrieb: `pip install -r requirements.txt`, `.env.example` → `.env` au
 
 ## Testmatrix
 
-Stand der Entwicklung: `python -m pytest` → **120 Tests bestanden**. „Gemockt“ = Test mit vorbereiteten Antworten (kein Netzwerk).
+Stand der Entwicklung: `python -m pytest` → **133 Tests bestanden**. „Gemockt“ = Test mit vorbereiteten Antworten (kein Netzwerk).
 
 | Bereich | Status | Anmerkung |
 |---|---|---|
@@ -391,6 +446,12 @@ Stand der Entwicklung: `python -m pytest` → **120 Tests bestanden**. „Gemock
 | Fuzzing: alle 10 Scraper-Typen gegen kaputte/bösartige Antworten (Binärmüll, DTD/Entities, 200 kB, falsches Format) | ✅ | keine Ausnahme nach außen |
 | Statische Prüfung: pyflakes (keine undefinierten Namen), **actionlint** auf beiden Workflows | ✅ | Workflow-Syntax/Ausdrücke formal korrekt; **echter Lauf auf GitHub weiterhin ungetestet** |
 | Iframe-only-Videos in Forum-Posts | ✅ | Fehler gefunden: feedparser entfernt `<iframe>`; jetzt Extraktion aus Roh-XML |
+| **Praxislauf auf GitHub (03.12.2026)**: Lauf, ntfy-Provider aktiv, 26 Quellen erreichbar, Baseline 630 | ✅ **real bestätigt** (Meldungen des Nutzers) | Erste echte Bestätigung der Kette GitHub → Quellen → DB → ntfy-Konfiguration |
+| 403-Sperren (DB, Müller) und robots.txt-Sperren (YouTube-RSS, Google News) | ✅ im Praxislauf aufgetreten, respektiert | Quellen deaktiviert bzw. durch legitime Alternativen ersetzt |
+| YouTube Data API (Uploads, Statistiken, Handle, Kanalsuche, Quota, Fehler ohne Key-Leck, RSS-Rückfall) | 🧪 gemockt | **echte API ungetestet** (braucht deinen Key) |
+| GDELT (URL, Parser, Leer-/Fehlerantwort, 6-s-Abstand) | 🧪 gemockt | echte API ungetestet |
+| 403-Eskalation (6/12/24 h), robots-Pause, Funde je Quelle, Lauf-Protokoll, Watchdog, Healthcheck-Ping | ✅ getestet | |
+| Selbst-Neustart-Kette (Workflow-Schritt, Bedingungen, Mindestabstand), actionlint | ✅ statisch geprüft | **Verhalten auf GitHub ungetestet** (Concurrency/Dispatch) |
 | Pyroland, Röder-News, YouTube-Feeds | ❌ nicht abrufbar/verifizierbar | Pyroland blockt Bots (deaktiviert); Rest siehe oben |
 | Community-Posts, Social-Media-Seiten, Cloudflare-geschützte Seiten | ❌ nicht unterstützt | |
 
@@ -423,7 +484,7 @@ mesc-pyro-radar/
 │   └── utils/          http.py  logging.py  deduplication.py  helpers.py  pdftext.py  youtube_meta.py
 │   (runner.py = Zyklus-/Turbo-Steuerung)
 ├── config/             sources.yaml  keywords.yaml  settings.yaml
-├── tests/              120 Tests + Fixtures (inkl. echte Forum-Feeds vom 01./02.12.2026)
+├── tests/              133 Tests + Fixtures (inkl. echte Forum-Feeds vom 01./02.12.2026)
 ├── data/  reports/     Laufzeitdaten (nicht im Repo)
 ├── requirements.txt  requirements-dev.txt  .env.example  .gitignore  LICENSE  README.md
 ```
